@@ -84,23 +84,33 @@ static ssize_t kipc_write(struct file *file, const char __user *buffer, size_t l
 /*******************************************************************************/
 {
 
-	struct kipc_user_message msg;
+	struct kipc_user_message usr_msg;
 
-	if(copy_from_user(&msg, buffer, length))
+	if(copy_from_user(&usr_msg, buffer, sizeof(usr_msg)))
 		return -EFAULT;
 
 	struct kipc_session *src = file->private_data;
-	struct kipc_session *dest = kipc_find_session(msg.dest);
+	struct kipc_session *dest = kipc_find_session(usr_msg.dest);
 	
 	if(dest == NULL)
 		return -ENOENT;
 
-	kipc_send_message(dest, src, msg.data, length);
+	void *kbuf = kzalloc(usr_msg.length, GFP_KERNEL);
 
-	return length;
+	if(!kbuf)
+		return -ENOMEM;
+
+	if(copy_from_user(kbuf, usr_msg.data, usr_msg.length))
+		return -EFAULT;		
+
+	int ret = kipc_send_message(dest, src, kbuf, usr_msg.length);
+	if(ret < 0) return ret;
+
+	kfree(kbuf);
+
+	return SUCCESS;
 
 } /* kipc_write */
-
 
 
 /*******************************************************************************/
@@ -108,15 +118,18 @@ static ssize_t kipc_read(struct file *file, char __user *buffer, size_t length, 
 /*******************************************************************************/
 {
 
+	struct kipc_session *session = file->private_data;
+	void *kbuf = NULL;
+	size_t len = kipc_read_message(session, &kbuf);
 
+	if(copy_to_user(buffer, kbuf, len))
+		return -EFAULT;
 
-
-	return 0;
+	pr_info("KIPC kbuf: %s\n", (char*)kbuf);
+	kfree(kbuf);
+	return SUCCESS;
 
 } /* kipc_read */
-
-
-
 
 
 /*******************************************************************************/
@@ -128,8 +141,8 @@ static long kipc_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		case KIPC_REGISTER:
 
 			char username[MAX_LEN_USRNAME];
-			if(copy_from_user(username, (char __user *)arg, MAX_LEN_USRNAME) != 0)
-				pr_err("KIPC: Username not valid\n");
+			if(copy_from_user(username, (char __user *)arg, MAX_LEN_USRNAME) != SUCCESS)
+				pr_err("KIPC: Couldn't register the username correctly\n");
 
 			username[MAX_LEN_USRNAME - 1] = '\0';
 

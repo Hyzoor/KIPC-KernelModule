@@ -47,66 +47,64 @@ int kipc_destroy_mailbox(struct kipc_mailbox *pmbox)
 
 
 /*******************************************************************************/
-int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, const char __user *usr_data, size_t length)
+int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, void *data, size_t length)
 /*******************************************************************************/
 {
 	
 	struct kipc_message *msg = kzalloc(sizeof(*msg), GFP_KERNEL);
 	
 	if(!msg)
-	{
-		pr_err("KIPC: Error allocating memory for new message\n");
 		return -ENOMEM;
-	}
 	
 	msg->data = kzalloc(length, GFP_KERNEL);
 
 	if(!msg->data)
 	{
-		pr_err("KIPC: Error allocating memory for new message data\n");
 		kfree(msg);
 		return -ENOMEM;
 	}
 
-	strscpy(msg->dest, dest->username);
-	strscpy(msg->src, src->username);
-	
-
-	if(copy_from_user(msg->data, usr_data, length) != 0)
-		pr_warn("KIPC: Warning! Did NOT copy all bytes\n");
+	strscpy(msg->dest, dest->username, sizeof(msg->dest));
+	strscpy(msg->src, src->username, sizeof(msg->src));
+	memcpy(msg->data, data, length);
+	msg->length = length;
 
 
 	INIT_LIST_HEAD(&msg->link);
 	list_add_tail(&msg->link, &dest->mailbox->messages);
 	dest->mailbox->message_count++;
 
-	pr_info("KIPC Message sent xd\n");
+	pr_info("KIPC: Message sent from %s to %s with total of %zu bytes\n", msg->src, msg->dest, msg->length);
 	return SUCCESS;
 
 } /* kipc_send_message */
 
 
 /*******************************************************************************/
-int kipc_receive_message(struct kipc_mailbox *mbox, const char __user *usr_buffer, size_t length)
+size_t kipc_read_message(struct kipc_session *session, void **buf)
 /*******************************************************************************/
 {
-	if(!mbox) return -EINVAL;
+	if(!session) return -EINVAL;
+	if(kipc_is_mailbox_empty(session->mailbox) == true) return -EAGAIN;
 
-	if(kipc_is_mailbox_empty(mbox) == true) return -EAGAIN;
-
-	struct kipc_message *msg = list_first_entry(&mbox->messages, struct kipc_message, link);
+	struct kipc_message *msg = list_first_entry(&session->mailbox->messages, struct kipc_message, link);
 	
-	if(copy_to_user((void*)usr_buffer, msg->data, length) != 0)
-		pr_warn("KIPC: Warning! Did NOT copy all bytes\n");
-	
-	size_t read_bytes = msg->length;
-	mbox->message_count--;
+	*buf = kzalloc(msg->length, GFP_KERNEL);
 
+	if(!*buf)
+		return -ENOMEM;
+
+	memcpy(*buf, msg->data, msg->length);
+
+	size_t len = msg->length;
+	pr_info("KIPC: Session %s reading message from %s with total of %zu bytes\n", session->username, msg->src, msg->length);
+
+	session->mailbox->message_count--;
 	list_del(&msg->link);
 	kfree(msg->data);
 	kfree(msg);
 
-	return read_bytes;
+	return len;
 
 } /* kipc_read_message */
 
@@ -115,6 +113,7 @@ int kipc_receive_message(struct kipc_mailbox *mbox, const char __user *usr_buffe
 bool kipc_is_mailbox_empty(struct kipc_mailbox *pmbox)
 /*******************************************************************************/
 {
+	if(!pmbox) return true;
 	return (pmbox->message_count == 0) ? true : false;
 
 } /* kipc_is_mailbox_empty */
