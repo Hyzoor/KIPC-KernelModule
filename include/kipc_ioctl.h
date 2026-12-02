@@ -6,5 +6,6 @@
 #define KIPC_MAGIC 'K'
 #define KIPC_REGISTER		_IOW(KIPC_MAGIC, 1, char[MAX_LEN_USRNAME])
 #define KIPC_UNREGISTER		_IO(KIPC_MAGIC, 2)
+#define KIPC_GET_PENDING	_IOR(KIPC_MAGIC, 3, int)
 
 #endif

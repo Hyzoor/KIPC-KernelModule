@@ -19,13 +19,19 @@ struct kipc_session {
 
 struct kipc_session *kipc_create_session(void);
 int kipc_destroy_session(struct kipc_session*);
-
 int kipc_register_session(struct kipc_session*, char[MAX_LEN_USRNAME]);
 int kipc_unregister_session(struct kipc_session*);
 
 struct kipc_session *kipc_find_session(char[MAX_LEN_USRNAME]);
 
-//bool kipc_is_process_registered(struct kipc_session*);
+struct kipc_session * kipc_first_session(void);
+struct kipc_session * kipc_next_session(struct kipc_session *);
+
+void kipc_lock_sessions(void);
+void kipc_unlock_sessions(void);
+
+bool kipc_username_already_registered(char[MAX_LEN_USRNAME]);
+
 
 
 #endif

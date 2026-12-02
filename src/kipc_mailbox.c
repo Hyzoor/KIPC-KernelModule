@@ -4,6 +4,7 @@
 
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+#include <linux/mutex.h>
 
 
 
@@ -23,6 +24,8 @@ struct kipc_mailbox *kipc_create_mailbox(void)
 	mbox->message_count = 0;	
 	INIT_LIST_HEAD(&mbox->messages);
 
+	mutex_init(&mbox->lock);
+
 	pr_info("KIPC: Mailbox created\n");
 	return mbox;
 
@@ -30,15 +33,17 @@ struct kipc_mailbox *kipc_create_mailbox(void)
 
 
 /*******************************************************************************/
-int kipc_destroy_mailbox(struct kipc_mailbox *pmbox)
+int kipc_destroy_mailbox(struct kipc_mailbox *mbox)
 /*******************************************************************************/
 {
 
-	if(!pmbox)
+	if(!mbox)
 		return SUCCESS;
 
-	list_del(&pmbox->messages);
-	kfree(pmbox);
+	mutex_destroy(&mbox->lock);
+
+	list_del(&mbox->messages);
+	kfree(mbox);
 
 	pr_info("KIPC: Mailbox destroyed\n");
 	return SUCCESS;
@@ -47,14 +52,33 @@ int kipc_destroy_mailbox(struct kipc_mailbox *pmbox)
 
 
 /*******************************************************************************/
+int kipc_send_broadcast(struct kipc_session *src, void *data, size_t length)
+/*******************************************************************************/
+{
+
+	kipc_lock_sessions();
+	struct kipc_session *session = kipc_first_session();
+	
+	while(session){
+
+		if(session != src)
+			kipc_send_message(session, src, data, length);
+	
+		session = kipc_next_session(session);
+	}
+
+	kipc_unlock_sessions();
+	return SUCCESS;
+}
+
+/*******************************************************************************/
 int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, void *data, size_t length)
 /*******************************************************************************/
 {
 	
 	struct kipc_message *msg = kzalloc(sizeof(*msg), GFP_KERNEL);
 	
-	if(!msg)
-		return -ENOMEM;
+	if(!msg) return -ENOMEM;
 	
 	msg->data = kzalloc(length, GFP_KERNEL);
 
@@ -64,15 +88,20 @@ int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, void 
 		return -ENOMEM;
 	}
 
+	INIT_LIST_HEAD(&msg->link);
 	strscpy(msg->dest, dest->username, sizeof(msg->dest));
 	strscpy(msg->src, src->username, sizeof(msg->src));
 	memcpy(msg->data, data, length);
 	msg->length = length;
 
+	
+	mutex_lock(&dest->mailbox->lock);
 
-	INIT_LIST_HEAD(&msg->link);
 	list_add_tail(&msg->link, &dest->mailbox->messages);
 	dest->mailbox->message_count++;
+
+	mutex_unlock(&dest->mailbox->lock);
+
 
 	pr_info("KIPC: Message sent from %s to %s with total of %zu bytes\n", msg->src, msg->dest, msg->length);
 	return SUCCESS;
@@ -80,33 +109,32 @@ int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, void 
 } /* kipc_send_message */
 
 
-/*******************************************************************************/
-size_t kipc_read_message(struct kipc_session *session, void **buf)
-/*******************************************************************************/
+/*****************************************************************************/
+struct kipc_message *kipc_read_message(struct kipc_session *session)
+/*****************************************************************************/
 {
-	if(!session) return -EINVAL;
-	if(kipc_is_mailbox_empty(session->mailbox) == true) return -EAGAIN;
 
-	struct kipc_message *msg = list_first_entry(&session->mailbox->messages, struct kipc_message, link);
-	
-	*buf = kzalloc(msg->length, GFP_KERNEL);
+    if (!session) return ERR_PTR(-EINVAL);
 
-	if(!*buf)
-		return -ENOMEM;
+    struct kipc_message *msg;
 
-	memcpy(*buf, msg->data, msg->length);
+    mutex_lock(&session->mailbox->lock);
 
-	size_t len = msg->length;
-	pr_info("KIPC: Session %s reading message from %s with total of %zu bytes\n", session->username, msg->src, msg->length);
+    if (kipc_is_mailbox_empty(session->mailbox)) {
+        mutex_unlock(&session->mailbox->lock);
+        return ERR_PTR(-EAGAIN);
+    }
 
-	session->mailbox->message_count--;
-	list_del(&msg->link);
-	kfree(msg->data);
-	kfree(msg);
+    msg = list_first_entry(&session->mailbox->messages, struct kipc_message, link);
 
-	return len;
+    list_del(&msg->link);
+    session->mailbox->message_count--;
 
-} /* kipc_read_message */
+    mutex_unlock(&session->mailbox->lock);
+
+    return msg;
+
+} /* kicp_read_message */
 
 
 /*******************************************************************************/
@@ -117,15 +145,5 @@ bool kipc_is_mailbox_empty(struct kipc_mailbox *pmbox)
 	return (pmbox->message_count == 0) ? true : false;
 
 } /* kipc_is_mailbox_empty */
-
-
-
-
-
-
-
-
-
-
 
 
