@@ -29,11 +29,18 @@ struct kipc_message {
 	size_t length;
 };
 
+struct kipc_user_msg {
+
+	char username[MAX_LEN_USRNAME];
+	size_t length;
+	void __user *data;
+};
+
 struct kipc_msg_req {
 
 	char dest[MAX_LEN_USRNAME];
-	void __user *data;
 	size_t length;
+	void __user *data;
 };
 
 struct kipc_msg_res {

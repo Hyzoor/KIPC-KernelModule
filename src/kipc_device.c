@@ -83,9 +83,9 @@ static int kipc_release(struct inode *inode, struct file *file)
 static ssize_t kipc_write(struct file *file, const char __user *buffer, size_t length, loff_t *offset)
 /*******************************************************************************/
 {
-
+	
 	ssize_t ret;
-	struct kipc_msg_req usr_msg;
+	struct kipc_user_msg usr_msg;
 	struct kipc_session *src = file->private_data;
 
 	if(copy_from_user(&usr_msg, buffer, sizeof(usr_msg)))
@@ -100,13 +100,13 @@ static ssize_t kipc_write(struct file *file, const char __user *buffer, size_t l
 		goto cleanup;
 	}
 	
-	if(strncmp(usr_msg.dest, KIPC_DEST_BROADCAST, sizeof(usr_msg.dest)) == 0)
+	if(strncmp(usr_msg.username, KIPC_DEST_BROADCAST, sizeof(usr_msg.username)) == 0)
 	{
 		ret = kipc_send_broadcast(src, kbuf, usr_msg.length);
 	}
 	else
 	{
-		struct kipc_session *dest = kipc_find_session(usr_msg.dest);
+		struct kipc_session *dest = kipc_find_session(usr_msg.username);
 
 		if(dest == NULL)
 		{
@@ -129,45 +129,42 @@ cleanup:
 static ssize_t kipc_read(struct file *file, char __user *buffer, size_t length, loff_t *offset)
 /*****************************************************************************/
 {
+
     struct kipc_session *session = file->private_data;
     struct kipc_message *msg;
+	struct kipc_user_msg usr_msg;
 
-    struct kipc_msg_res *usr_msg;
-
-    size_t total_size;
     ssize_t ret;
 
     msg = kipc_read_message(session);
 
-    if (IS_ERR(msg)) return PTR_ERR(msg);
+    if(IS_ERR(msg)) return PTR_ERR(msg);
+	
+	if(copy_from_user(&usr_msg, (char __user *)buffer, sizeof(usr_msg)) != SUCCESS)
+	{
+		ret = -EFAULT;
+		goto cleanup;
+	}
 
-    total_size = sizeof(struct kipc_msg_res) + msg->length;
+    usr_msg.length = msg->length;
+    strscpy(usr_msg.username, msg->src, MAX_LEN_USRNAME);
+	
+	if(copy_to_user(usr_msg.data, msg->data, msg->length))
+	{
+		ret = -EFAULT;
+        goto cleanup;
+	}
 
-    usr_msg = kzalloc(total_size, GFP_KERNEL);
-
-    if (!usr_msg)
-    {
-        ret = -ENOMEM;
-        goto cleanup_msg;
-    }
-
-    usr_msg->length = msg->length;
-    strscpy(usr_msg->src, msg->src, MAX_LEN_USRNAME);
-    memcpy(usr_msg->data, msg->data, msg->length);
-
-    if (copy_to_user(buffer, usr_msg, total_size))
+    if(copy_to_user(buffer, &usr_msg, sizeof(usr_msg)))
     {
         ret = -EFAULT;
-        goto cleanup_usr;
+        goto cleanup;
     }
 
     pr_info("KIPC: Session %s read message from %s (%zu bytes)\n", session->username, msg->src, msg->length);
     ret = SUCCESS;
 
-cleanup_usr:
-    kfree(usr_msg);
-
-cleanup_msg:
+cleanup:
     kfree(msg->data);
     kfree(msg);
 
