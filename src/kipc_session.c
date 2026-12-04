@@ -49,6 +49,7 @@ int kipc_destroy_session(struct kipc_session *session)
 		kipc_unregister_session(session);
 
 	kfree(session);
+
 	pr_info("KIPC: Session destroyed\n");
 	return SUCCESS;
 

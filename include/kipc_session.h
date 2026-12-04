@@ -4,6 +4,7 @@
 #include <linux/list.h>
 #include "kipc_mailbox.h"
 
+
 #define MAX_LEN_USRNAME 32
 
 struct kipc_mailbox;
@@ -19,6 +20,7 @@ struct kipc_session {
 
 struct kipc_session *kipc_create_session(void);
 int kipc_destroy_session(struct kipc_session*);
+
 int kipc_register_session(struct kipc_session*, char[MAX_LEN_USRNAME]);
 int kipc_unregister_session(struct kipc_session*);
 

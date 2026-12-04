@@ -2,7 +2,6 @@
 #include <linux/kernel.h>	/* Needed for KERN_INFO */
 #include "../include/kipc_device.h"
 
-
 #define LICENSE			"GPL"
 #define AUTHOR			"Fernando Marcilla <mkiii@hotmail.es>"
 #define DESCRIPTION		"Simple IPC module"

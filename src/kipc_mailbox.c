@@ -23,7 +23,7 @@ struct kipc_mailbox *kipc_create_mailbox(void)
 
 	mbox->message_count = 0;	
 	INIT_LIST_HEAD(&mbox->messages);
-
+	init_waitqueue_head(&mbox->waitq);
 	mutex_init(&mbox->lock);
 
 	pr_info("KIPC: Mailbox created\n");
@@ -37,12 +37,24 @@ int kipc_destroy_mailbox(struct kipc_mailbox *mbox)
 /*******************************************************************************/
 {
 
+	struct kipc_message *tmp;
+	struct kipc_message *msg;
+
+
 	if(!mbox)
 		return SUCCESS;
 
-	mutex_destroy(&mbox->lock);
+	mutex_lock(&mbox->lock);
+
+	list_for_each_entry_safe(msg, tmp, &mbox->messages, link)
+	{
+		list_del(&msg->link);
+		kfree(msg->data);
+		kfree(msg);
+	}
 
 	list_del(&mbox->messages);
+	mutex_unlock(&mbox->lock);
 	kfree(mbox);
 
 	pr_info("KIPC: Mailbox destroyed\n");
@@ -77,7 +89,7 @@ int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, void 
 {
 	
 	struct kipc_message *msg = kzalloc(sizeof(*msg), GFP_KERNEL);
-	
+
 	if(!msg) return -ENOMEM;
 	
 	msg->data = kzalloc(length, GFP_KERNEL);
@@ -97,11 +109,16 @@ int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, void 
 	
 	mutex_lock(&dest->mailbox->lock);
 
+	if(dest->mailbox->message_count >= MAX_PENDING_MSGS) {
+		mutex_unlock(&dest->mailbox->lock);
+		return -ENOSPC;
+	}
+
 	list_add_tail(&msg->link, &dest->mailbox->messages);
+	wake_up_interruptible(&dest->mailbox->waitq);
 	dest->mailbox->message_count++;
 
 	mutex_unlock(&dest->mailbox->lock);
-
 
 	pr_info("KIPC: Message sent from %s to %s with total of %zu bytes\n", msg->src, msg->dest, msg->length);
 	return SUCCESS;
@@ -110,20 +127,26 @@ int kipc_send_message(struct kipc_session *dest, struct kipc_session *src, void 
 
 
 /*****************************************************************************/
-struct kipc_message *kipc_read_message(struct kipc_session *session)
+struct kipc_message *kipc_read_message(struct kipc_session *session, bool nonblock)
 /*****************************************************************************/
 {
 
     if (!session) return ERR_PTR(-EINVAL);
 
     struct kipc_message *msg;
+	int ret;
 
+	if(nonblock){
+
+		if (kipc_is_mailbox_empty(session->mailbox))
+			return ERR_PTR(-EAGAIN);
+	}
+	else {
+		ret = wait_event_interruptible(session->mailbox->waitq, !kipc_is_mailbox_empty(session->mailbox));
+		if(ret) return ERR_PTR(ret);
+	}
+	
     mutex_lock(&session->mailbox->lock);
-
-    if (kipc_is_mailbox_empty(session->mailbox)) {
-        mutex_unlock(&session->mailbox->lock);
-        return ERR_PTR(-EAGAIN);
-    }
 
     msg = list_first_entry(&session->mailbox->messages, struct kipc_message, link);
 

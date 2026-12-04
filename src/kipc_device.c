@@ -83,10 +83,13 @@ static int kipc_release(struct inode *inode, struct file *file)
 static ssize_t kipc_write(struct file *file, const char __user *buffer, size_t length, loff_t *offset)
 /*******************************************************************************/
 {
-	
+
+	struct kipc_session *src = file->private_data;
+
+	if(!src->registered) return -EINVAL;
+
 	ssize_t ret;
 	struct kipc_user_msg usr_msg;
-	struct kipc_session *src = file->private_data;
 
 	if(copy_from_user(&usr_msg, buffer, sizeof(usr_msg)))
 		return -EFAULT;
@@ -129,14 +132,17 @@ cleanup:
 static ssize_t kipc_read(struct file *file, char __user *buffer, size_t length, loff_t *offset)
 /*****************************************************************************/
 {
-
     struct kipc_session *session = file->private_data;
+
+	if(!session->registered) return -EINVAL;
+
+
     struct kipc_message *msg;
 	struct kipc_user_msg usr_msg;
 
     ssize_t ret;
 
-    msg = kipc_read_message(session);
+    msg = kipc_read_message(session, file->f_flags & O_NONBLOCK);
 
     if(IS_ERR(msg)) return PTR_ERR(msg);
 	
@@ -167,7 +173,7 @@ static ssize_t kipc_read(struct file *file, char __user *buffer, size_t length, 
 cleanup:
     kfree(msg->data);
     kfree(msg);
-
+	
     return ret;
 
 } /* kipc_read */
@@ -195,10 +201,12 @@ static long kipc_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			kipc_unregister_session(file->private_data);
 			return SUCCESS;
 
-		case KIPC_GET_PENDING:
+		case KIPC_GET_PENDING_COUNT:
 
 			struct kipc_session *s = file->private_data;
 			struct kipc_mailbox *mbox = s->mailbox;
+
+			if(!mbox) return -ENOENT;
 
 			if(copy_to_user((size_t __user *)arg, &mbox->message_count, sizeof(size_t)) != SUCCESS)
 				pr_err("KIPC: Couldn't get the pending message count\n");
