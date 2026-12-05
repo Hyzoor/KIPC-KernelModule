@@ -38,21 +38,6 @@ struct kipc_user_msg {
 	void __user *data;
 };
 
-struct kipc_msg_req {
-
-	char dest[MAX_LEN_USRNAME];
-	size_t length;
-	void __user *data;
-};
-
-struct kipc_msg_res {
-
-	char src[MAX_LEN_USRNAME];
-	size_t length;
-	char data[];
-};
-
-
 struct kipc_mailbox* kipc_create_mailbox(void);
 int kipc_destroy_mailbox(struct kipc_mailbox*);
 
