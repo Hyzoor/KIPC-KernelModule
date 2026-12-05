@@ -3,7 +3,7 @@
 #include "../include/kipc_device.h"
 
 #define LICENSE			"GPL"
-#define AUTHOR			"Fernando Marcilla <mkiii@hotmail.es>"
+#define AUTHOR			"Fernando Marcilla <email@email.com>"
 #define DESCRIPTION		"Simple IPC module"
 
 
